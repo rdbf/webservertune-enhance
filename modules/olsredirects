@@ -165,6 +165,31 @@ def watch(config, logger, api_client):
                 s = s[idx + 2:]
         return s.rstrip("$").strip()
 
+    def _uri_cond_pattern(cond_pattern):
+        """Normalise a redirect source into an exact path pattern, trailing slash optional."""
+        if cond_pattern.startswith("!"):
+            return cond_pattern
+
+        path = "/" + cond_pattern.strip("/") if cond_pattern.strip("/") else "/"
+        if any(ch in path for ch in "^$*?()[]|\\"):
+            return path if path.startswith("^") else "^" + path
+        if path == "/":
+            return "^/"
+
+        literal = re.sub(r"([.\[\]{}()*+?^$|\\])", r"\\\1", path)
+        return f"^{literal}/?$"
+
+    def _self_redirect(cond_pattern, domain, substitution):
+        """True when the rule redirects its own target, on the same host."""
+        if cond_pattern.startswith("!") or "$" in substitution:
+            return False
+
+        m = re.match(r"^https?://([^/]+)(.*)$", substitution, re.I)
+        host, path = (m.group(1), m.group(2)) if m else (domain, substitution)
+        if re.sub(r"^www\.", "", host.lower()) != re.sub(r"^www\.", "", domain.lower()):
+            return False
+        return bool(re.search(cond_pattern, path.split("?")[0] or "/", re.I))
+
     def _translate_rules(items):
         """
         Translate RewriteChain items to .htaccess RewriteRule blocks.
@@ -191,11 +216,8 @@ def watch(config, logger, api_client):
                 # strip %{REQUEST_URI} — the URI condition already handles matching;
                 # leaving it in would append the source path to the target
                 substitution = substitution.replace("%{REQUEST_URI}", "")
-
-                cond_pattern = uri_cond["condPattern"]
-                if not cond_pattern.startswith(("^", "!")):
-                    cond_pattern = "^" + cond_pattern
-                sort_key = len(cond_pattern)
+                cond_pattern = _uri_cond_pattern(uri_cond["condPattern"])
+                sort_key     = len(cond_pattern)
             else:
                 cond_pattern = None
                 sort_key     = 0
@@ -205,6 +227,12 @@ def watch(config, logger, api_client):
                 rule_lines = [f'RewriteCond %{{HTTP_HOST}} {host_cond["condPattern"]} [NC]']
 
                 if uri_cond:
+                    if _self_redirect(cond_pattern, domain, substitution):
+                        logger.warning(
+                            f"[{domain}] Skipping self-redirecting rule: "
+                            f"{uri_cond['condPattern']} -> {substitution}"
+                        )
+                        continue
                     rule_lines.append(f'RewriteCond %{{REQUEST_URI}} {cond_pattern} [NC]')
                 else:
                     # catch-all: protect .well-known paths from being redirected

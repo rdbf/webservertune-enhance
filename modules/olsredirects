@@ -192,23 +192,32 @@ def watch(config, logger, api_client):
                 # leaving it in would append the source path to the target
                 substitution = substitution.replace("%{REQUEST_URI}", "")
 
+                cond_pattern = uri_cond["condPattern"]
+                if not cond_pattern.startswith(("^", "!")):
+                    cond_pattern = "^" + cond_pattern
+                sort_key = len(cond_pattern)
+            else:
+                cond_pattern = None
+                sort_key     = 0
+
             for host_cond in host_conds:
                 domain     = _extract_domain(host_cond["condPattern"])
                 rule_lines = [f'RewriteCond %{{HTTP_HOST}} {host_cond["condPattern"]} [NC]']
 
                 if uri_cond:
-                    rule_lines.append(f'RewriteCond %{{REQUEST_URI}} {uri_cond["condPattern"]} [NC]')
+                    rule_lines.append(f'RewriteCond %{{REQUEST_URI}} {cond_pattern} [NC]')
                 else:
                     # catch-all: protect .well-known paths from being redirected
                     rule_lines.append("RewriteCond %{REQUEST_URI} !^/.well-known/ [NC]")
 
                 rule_lines.append(f"RewriteRule {pattern} {substitution} [{flags_str}]")
 
-                if domain not in rules_by_domain:
-                    rules_by_domain[domain] = []
-                rules_by_domain[domain].append("\n".join(rule_lines))
+                rules_by_domain.setdefault(domain, []).append((sort_key, "\n".join(rule_lines)))
 
-        return rules_by_domain
+        return {
+            domain: [text for _, text in sorted(entries, key=lambda pair: -pair[0])]
+            for domain, entries in rules_by_domain.items()
+        }
 
 
     # ---------------------------------------------------------------------------

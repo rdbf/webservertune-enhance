@@ -1,6 +1,6 @@
 # webservertune-enhance
 
-**Version:** 0.7.2  
+**Version:** 0.7.3  
 **Location:** `/opt/webservertune-enhance/`  
 **Author:** rdbf
 
@@ -245,6 +245,8 @@ Adjust settings as required, as this config saves 15 weekly logs.
 - Slugs with queries ( ? ) cannot be handled by Nginx for redirection, they will not be applied, but only logged.
 
 ## Version History
+
+**0.7.3** — Fix for olsredirects when handling large amount of redirects from the UI with various similar substrings.
 
 **0.7.2** — Fix for enhanceapi module to build org cache from 2 different sources, including reseller accounts.
 

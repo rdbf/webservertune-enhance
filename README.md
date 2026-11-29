@@ -8,7 +8,7 @@
 
 webservertune-enhance is an automated configuration service for Enhance hosting control panel servers that handles both Nginx and OpenLiteSpeed webservers. It monitors for configuration changes and re-applies settings automatically without manual intervention, adding features and resolving limitations in how Enhance implements each webserver.
 
-Future Enhance updates might break functionality, although checks are in place to prevent this. The service is compatible with all Enhance v12 releases, up to and including 12.25.14.
+Future Enhance updates might break functionality, although checks are in place to prevent this. The service is compatible with all Enhance v12 releases, up to and including 12.28.0.
 
 ## Features
 
@@ -45,9 +45,9 @@ Future Enhance updates might break functionality, although checks are in place t
 
 - Root access
 - Enhance hosting environment
-- Python 3.11+ (default on Ubuntu 24.04)
+- Python 3.11+
 - Dependencies: `apt install inotify-tools python3-httpx python3-h2`
-- Enhance installed updated Nginx (1.30.2) or OpenLiteSpeed (1.9.3)
+- Enhance installed updated Nginx (1.30.7) or OpenLiteSpeed (1.9.4)
 
 ## Installation
 
@@ -246,7 +246,7 @@ Adjust settings as required, as this config saves 15 weekly logs.
 
 ## Version History
 
-**0.7.3** — Fix for olsredirects when handling large amount of redirects from the UI with various similar substrings.
+**0.7.3** — Fix for ols/nginxredirects when handling large amount of redirects from the UI with various similar substrings.
 
 **0.7.2** — Fix for enhanceapi module to build org cache from 2 different sources, including reseller accounts.
 

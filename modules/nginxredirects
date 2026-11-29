@@ -62,6 +62,31 @@ def watch(config, logger, api_client):
         domain = re.sub(r'\$$', '', domain)
         return domain.strip()
 
+    def _uri_location_pattern(cond_pattern):
+        """Normalise a redirect source into an exact nginx regex, trailing slash optional."""
+        if cond_pattern.startswith("!"):
+            return cond_pattern
+
+        path = "/" + cond_pattern.strip("/") if cond_pattern.strip("/") else "/"
+        if any(ch in path for ch in "^$*?()[]|\\"):
+            return path if path.startswith("^") else "^" + path
+        if path == "/":
+            return "^/"
+
+        literal = re.sub(r"([.\[\]{}()*+?^$|\\])", r"\\\1", path)
+        return f"^{literal}/?$"
+
+    def _self_redirect(cond_pattern, domain, substitution):
+        """True when the rule redirects its own target, on the same host."""
+        if cond_pattern.startswith("!") or "$" in substitution:
+            return False
+
+        m = re.match(r"^https?://([^/]+)(.*)$", substitution, re.I)
+        host, path = (m.group(1), m.group(2)) if m else (domain, substitution)
+        if re.sub(r"^www\.", "", host.lower()) != re.sub(r"^www\.", "", domain.lower()):
+            return False
+        return bool(re.search(cond_pattern, path.split("?")[0] or "/", re.I))
+
     def _translate_rules(items):
         """
         Translate RewriteChain items to nginx return directives.
@@ -94,14 +119,17 @@ def watch(config, logger, api_client):
                     )
                     continue
 
-                target = rule.get("substitution", "").replace("%{REQUEST_URI}", "$1")
+                cond_pattern = _uri_location_pattern(pattern)
+                sort_key     = len(cond_pattern)
+                target       = rule.get("substitution", "").replace("%{REQUEST_URI}", "$1")
                 rule_str = (
-                    f"location ~ ^{pattern}(.*)$ {{\n"
+                    f"location ~* {cond_pattern} {{\n"
                     f"    return {code} {target};\n"
                     f"}}"
                 )
             else:
-                target = rule.get("substitution", "").replace("%{REQUEST_URI}", "$request_uri")
+                sort_key = 0
+                target   = rule.get("substitution", "").replace("%{REQUEST_URI}", "$request_uri")
                 rule_str = (
                     f"location ~ ^(?!/.well-known)(.*)$ {{\n"
                     f"    return {code} {target};\n"
@@ -110,11 +138,17 @@ def watch(config, logger, api_client):
 
             for host_cond in host_conds:
                 domain = _extract_domain(host_cond["condPattern"])
-                if domain not in rules_by_domain:
-                    rules_by_domain[domain] = []
-                rules_by_domain[domain].append(rule_str)
+                if uri_cond and _self_redirect(cond_pattern, domain, target):
+                    logger.warning(
+                        f"[{domain}] Skipping self-redirecting rule: {pattern} -> {target}"
+                    )
+                    continue
+                rules_by_domain.setdefault(domain, []).append((sort_key, rule_str))
 
-        return rules_by_domain
+        return {
+            domain: [text for _, text in sorted(entries, key=lambda pair: -pair[0])]
+            for domain, entries in rules_by_domain.items()
+        }
 
 
     # ---------------------------------------------------------------------------
